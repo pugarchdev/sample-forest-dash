@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forest Management Executive Dashboard</title>
+    <!-- Tailwind CSS for Layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for Visualizations -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Leaflet.js for Maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow: hidden;
+        }
+
+        .glass-card {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 1rem;
+            transition: all 0.3s ease;
+        }
+
+        .interactive-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(16, 185, 129, 0.4);
+            cursor: pointer;
+        }
+
+        #map-container {
+            height: 100%;
+            width: 100%;
+            position: relative;
+            background: #1e293b;
+            border-radius: 1rem;
+            overflow: hidden;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+            z-index: 1;
+        }
+
+        .metric-badge {
+            background: rgba(16, 185, 129, 0.2);
+            color: #10b981;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.75rem;
+        }
+
+        .sidebar-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .active-tab {
+            border-left: 4px solid #10b981;
+            background: rgba(16, 185, 129, 0.1);
+        }
+
+        #detail-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 1000;
+            backdrop-filter: blur(4px);
+            align-items: center;
+            justify-content: center;
+        }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+
+        .view-content { display: none; height: 100%; }
+        .view-content.active { display: flex; flex-direction: column; }
+
+        .layer-control {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            z-index: 1000;
+            width: 260px;
+            max-height: calc(100% - 2rem);
+            overflow-y: auto;
+        }
+
+        .basemap-toggle {
+            position: absolute;
+            bottom: 2rem;
+            left: 1rem;
+            z-index: 1000;
+        }
+        
+        .sub-layer-item {
+            margin-left: 1.5rem;
+            border-left: 1px solid #334155;
+            padding-left: 0.75rem;
+        }
+    </style>
+</head>
+<body>
+
+<div id="detail-overlay" onclick="closeModal()">
+    <div class="glass-card w-full max-w-4xl max-h-[80vh] m-4 p-8 overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+        <div class="flex justify-between items-center mb-6">
+            <div>
+                <h2 id="modal-title" class="text-2xl font-bold text-white">Data Details</h2>
+                <p id="modal-subtitle" class="text-slate-400 text-sm italic">Showing latest field reports</p>
+            </div>
+            <button onclick="closeModal()" class="p-2 hover:bg-slate-700 rounded-full transition-colors text-white">
+                <i data-lucide="x"></i>
+            </button>
+        </div>
+        <div class="overflow-y-auto flex-1">
+            <table class="w-full text-left">
+                <thead class="border-b border-slate-700 text-slate-400 text-sm uppercase">
+                    <tr>
+                        <th class="pb-3 px-2">Timestamp</th>
+                        <th class="pb-3 px-2">Location</th>
+                        <th class="pb-3 px-2">Staff ID</th>
+                        <th class="pb-3 px-2">Status / Value</th>
+                        <th class="pb-3 px-2">Evidence</th>
+                    </tr>
+                </thead>
+                <tbody id="modal-body" class="text-sm divide-y divide-slate-800 text-slate-300">
+                    <!-- Dynamic Content -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="flex h-screen overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-64 glass-card m-4 mr-0 hidden lg:flex flex-col shrink-0">
+        <div class="p-6">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+                <i data-lucide="shield-check" class="text-emerald-500"></i>
+                ForestAdmin <span class="text-xs font-light text-slate-400">v2.0</span>
+            </h1>
+        </div>
+        
+        <nav class="flex-1 px-4 space-y-2 overflow-y-auto">
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 px-2">Core Monitoring</div>
+            <button onclick="switchView('overview')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item active-tab" id="tab-overview">
+                <i data-lucide="layout-dashboard" class="w-5 h-5"></i> Dashboard Home
+            </button>
+            <button onclick="switchView('mapview')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-mapview">
+                <i data-lucide="map" class="w-5 h-5"></i> Map View
+            </button>
+            <button onclick="switchView('attendance')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-attendance">
+                <i data-lucide="users" class="w-5 h-5"></i> Attendance
+            </button>
+            <button onclick="switchView('patrolling')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-patrolling">
+                <i data-lucide="navigation" class="w-5 h-5"></i> Patrolling
+            </button>
+            
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-6 mb-2 px-2">Event Analytics</div>
+            <button onclick="switchView('events')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-events">
+                <i data-lucide="paw-print" class="w-5 h-5"></i> Events
+            </button>
+            <button onclick="switchView('security')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-security">
+                <i data-lucide="shield-alert" class="w-5 h-5"></i> Security & Encroach.
+            </button>
+            
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-6 mb-2 px-2">Resources</div>
+            <button onclick="switchView('assets')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-assets">
+                <i data-lucide="database" class="w-5 h-5"></i> Asset Registry
+            </button>
+            <button onclick="switchView('plantation')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-plantation">
+                <i data-lucide="sprout" class="w-5 h-5"></i> Plantations
+            </button>
+        </nav>
+
+        <div class="p-4 border-t border-slate-700">
+            <div class="flex items-center gap-3 p-2 bg-slate-800 rounded-lg">
+                <div class="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center font-bold text-xs">ADMIN</div>
+                <div class="text-sm overflow-hidden">
+                    <p class="font-semibold truncate">District Officer</p>
+                    <p class="text-xs text-slate-400">Divisional Head</p>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 overflow-hidden p-4 lg:p-6 flex flex-col">
+        <header class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 shrink-0">
+            <div>
+                <h2 id="view-title" class="text-2xl font-bold text-white">District Overview</h2>
+                <p id="view-subtitle" class="text-slate-400 text-sm">Actionable data from mobile field reporting</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="glass-card px-4 py-2 flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="text-xs font-medium uppercase tracking-tighter text-emerald-400">Live Sync</span>
+                </div>
+                <button class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2">
+                    <i data-lucide="download" class="w-4 h-4"></i> Export Report
+                </button>
+            </div>
+        </header>
+
+        <!-- View: OVERVIEW -->
+        <div id="view-overview" class="view-content active space-y-6 overflow-y-auto pr-2">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 shrink-0">
+                <div class="glass-card p-4 interactive-card" onclick="showData('Attendance')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-blue-500/10 rounded-lg"><i data-lucide="users" class="text-blue-500 w-4 h-4"></i></div>
+                        <span class="metric-badge">88%</span>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Attendance</p>
+                    <h3 class="text-xl font-bold">142/160</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card" onclick="showData('Patrolling')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-emerald-500/10 rounded-lg"><i data-lucide="navigation" class="text-emerald-500 w-4 h-4"></i></div>
+                        <span class="metric-badge">+12%</span>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Patrolling</p>
+                    <h3 class="text-xl font-bold">76.4%</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card border-l-4 border-l-blue-400" onclick="showData('Events')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-blue-500/10 rounded-lg"><i data-lucide="paw-print" class="text-blue-400 w-4 h-4"></i></div>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Events</p>
+                    <h3 class="text-xl font-bold">82 Alerts</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card border-l-4 border-l-red-500" onclick="showData('Security')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-red-500/10 rounded-lg"><i data-lucide="shield-alert" class="text-red-500 w-4 h-4"></i></div>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Security</p>
+                    <h3 class="text-xl font-bold">29 Cases</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card" onclick="showData('Assets')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-purple-500/10 rounded-lg"><i data-lucide="database" class="text-purple-500 w-4 h-4"></i></div>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Assets</p>
+                    <h3 class="text-xl font-bold">94% OK</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card" onclick="showData('Plantation')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-amber-500/10 rounded-lg"><i data-lucide="sprout" class="text-amber-500 w-4 h-4"></i></div>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Plantation</p>
+                    <h3 class="text-xl font-bold">4.2k Ha</h3>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                <div class="xl:col-span-2 glass-card p-6 min-h-[400px]">
+                    <h3 class="font-bold mb-4 px-2 flex items-center gap-2 text-white"><i data-lucide="activity" class="text-emerald-500"></i> District Pulse</h3>
+                    <div class="h-[350px]"><canvas id="overviewPulseChart"></canvas></div>
+                </div>
+                <div class="glass-card p-6 flex flex-col">
+                    <h3 class="font-bold mb-6 flex items-center gap-2 text-white"><i data-lucide="bar-chart-3" class="text-emerald-500"></i> Composition</h3>
+                    <div class="relative flex-1"><canvas id="incidentChart"></canvas></div>
+                </div>
+            </div>
+
+            <div class="glass-card p-6">
+                <h3 class="font-bold mb-4 text-white">Recent Field Logs</h3>
+                <div class="space-y-3" id="recent-logs">
+                    <!-- Logs populated via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- View: FULL MAP VIEW -->
+        <div id="view-mapview" class="view-content h-full relative">
+            <div id="map-container">
+                <div id="map"></div>
+                
+                <div class="basemap-toggle glass-card p-1 flex gap-1">
+                    <button id="base-terrain" onclick="setBasemap('terrain')" class="px-3 py-1 bg-emerald-600 rounded text-[10px] font-bold text-white transition-all">TERRAIN</button>
+                    <button id="base-sat" onclick="setBasemap('satellite')" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[10px] font-bold text-slate-300 transition-all">SATELLITE</button>
+                </div>
+
+                <div class="layer-control glass-card p-4 overflow-y-auto">
+                    <div class="flex items-center gap-2 mb-4 pb-2 border-b border-slate-700">
+                        <i data-lucide="filter" class="w-4 h-4 text-emerald-500"></i>
+                        <h4 class="font-bold text-sm uppercase tracking-wider text-white">Map Layers</h4>
+                    </div>
+                    
+                    <div class="space-y-3">
+                        <label class="flex items-center justify-between cursor-pointer group">
+                            <div class="flex items-center gap-3">
+                                <div class="w-3 h-3 rounded-full bg-blue-500"></div>
+                                <span class="text-sm text-slate-300">Attendance</span>
+                            </div>
+                            <input type="checkbox" checked onchange="toggleLayer('attendance', this.checked)" class="accent-emerald-500">
+                        </label>
+
+                        <label class="flex items-center justify-between cursor-pointer group">
+                            <div class="flex items-center gap-3">
+                                <div class="w-3 h-3 rounded-full bg-purple-500"></div>
+                                <span class="text-sm text-slate-300">Assets</span>
+                            </div>
+                            <input type="checkbox" checked onchange="toggleLayer('assets', this.checked)" class="accent-emerald-500">
+                        </label>
+
+                        <label class="flex items-center justify-between cursor-pointer group">
+                            <div class="flex items-center gap-3">
+                                <div class="w-3 h-3 rounded-full bg-amber-500"></div>
+                                <span class="text-sm text-slate-300">Plantation</span>
+                            </div>
+                            <input type="checkbox" checked onchange="toggleLayer('plantation', this.checked)" class="accent-emerald-500">
+                        </label>
+
+                        <label class="flex items-center justify-between cursor-pointer group">
+                            <div class="flex items-center gap-3">
+                                <div class="w-3 h-3 rounded-full bg-orange-600"></div>
+                                <span class="text-sm text-slate-300">Encroachment</span>
+                            </div>
+                            <input type="checkbox" checked onchange="toggleLayer('encroachment_head', this.checked)" class="accent-emerald-500">
+                        </label>
+
+                        <div class="pt-2">
+                            <label class="flex items-center justify-between cursor-pointer font-bold text-emerald-400 mb-2">
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                                    <span class="text-sm">Events Monitoring</span>
+                                </div>
+                                <input type="checkbox" checked id="master-events" onchange="toggleAllSublayers(this.checked)" class="accent-emerald-500">
+                            </label>
+                            
+                            <div id="sub-layers" class="space-y-2">
+                                <label class="sub-layer-item flex items-center justify-between cursor-pointer group">
+                                    <div class="flex items-center gap-2">
+                                        <div class="w-2 h-2 rounded-full bg-emerald-400"></div>
+                                        <span class="text-xs text-slate-400">Animal Sighting</span>
+                                    </div>
+                                    <input type="checkbox" checked data-sub="sighting" onchange="toggleSublayer('sighting', this.checked)" class="accent-emerald-500 scale-75">
+                                </label>
+                                <label class="sub-layer-item flex items-center justify-between cursor-pointer group">
+                                    <div class="flex items-center gap-2">
+                                        <div class="w-2 h-2 rounded-full bg-blue-400"></div>
+                                        <span class="text-xs text-slate-400">Water Source</span>
+                                    </div>
+                                    <input type="checkbox" checked data-sub="water" onchange="toggleSublayer('water', this.checked)" class="accent-emerald-500 scale-75">
+                                </label>
+                                <label class="sub-layer-item flex items-center justify-between cursor-pointer group">
+                                    <div class="flex items-center gap-2">
+                                        <div class="w-2 h-2 rounded-full bg-indigo-400"></div>
+                                        <span class="text-xs text-slate-400">Human Impact</span>
+                                    </div>
+                                    <input type="checkbox" checked data-sub="human" onchange="toggleSublayer('human', this.checked)" class="accent-emerald-500 scale-75">
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dynamic Content Sections -->
+        <div id="view-attendance" class="view-content overflow-y-auto pr-2">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="glass-card p-6 flex flex-col items-center">
+                    <p class="text-slate-400 text-sm mb-2">On Duty Today</p>
+                    <h2 class="text-4xl font-bold text-emerald-500">142</h2>
+                </div>
+                <div class="glass-card p-6 flex flex-col items-center">
+                    <p class="text-slate-400 text-sm mb-2">Leave / Absent</p>
+                    <h2 class="text-4xl font-bold text-red-400">18</h2>
+                </div>
+                <div class="glass-card p-6 flex flex-col items-center">
+                    <p class="text-slate-400 text-sm mb-2">In Field Now</p>
+                    <h2 class="text-4xl font-bold text-blue-400">56</h2>
+                </div>
+            </div>
+            <div class="glass-card mt-6 p-6">
+                <div id="attendance-list" class="space-y-2"></div>
+            </div>
+        </div>
+
+        <!-- Placeholder for other tabs -->
+        <div id="view-patrolling" class="view-content overflow-y-auto"><div class="glass-card p-12 text-center text-slate-400">Patrolling Tracker Loaded</div></div>
+        <div id="view-events" class="view-content overflow-y-auto"><div class="glass-card p-12 text-center text-slate-400">Ecological Events Feed Loaded</div></div>
+        <div id="view-security" class="view-content overflow-y-auto"><div class="glass-card p-12 text-center text-slate-400">Enforcement Dashboard Loaded</div></div>
+        <div id="view-assets" class="view-content overflow-y-auto"><div class="glass-card p-12 text-center text-slate-400">Asset Registry Loaded</div></div>
+        <div id="view-plantation" class="view-content overflow-y-auto"><div class="glass-card p-12 text-center text-slate-400">Plantation Growth Tracking Loaded</div></div>
+
+    </main>
+</div>
+
+<script>
+    const appState = {
+        currentView: 'overview',
+        map: null,
+        markerGroup: null,
+        activeLayers: {
+            attendance: true,
+            assets: true,
+            plantation: true,
+            encroachment_head: true,
+            sighting: true,
+            water: true,
+            human: true
+        },
+        basemaps: {
+            terrain: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'),
+            satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}')
+        }
+    };
+
+    const colors = {
+        attendance: '#3b82f6',
+        assets: '#a855f7',
+        plantation: '#f59e0b',
+        encroachment_head: '#ea580c',
+        sighting: '#10b981',
+        water: '#60a5fa',
+        human: '#818cf8'
+    };
+
+    const mapPoints = {
+        attendance: [
+            { coords: [23.51, 77.42], label: 'Guard Post Alpha' },
+            { coords: [23.48, 77.39], label: 'Guard Post Beta' }
+        ],
+        assets: [
+            { coords: [23.55, 77.45], label: 'Watchtower A' },
+            { coords: [23.52, 77.36], label: 'Main Reservoir' }
+        ],
+        plantation: [
+            { coords: [23.58, 77.41], label: 'Teak Plot 2023' }
+        ],
+        encroachment_head: [
+             { coords: [23.45, 77.38], label: 'Fence Breach' }
+        ],
+        sighting: [{ coords: [23.53, 77.43], label: 'Tiger Tracking' }],
+        water: [{ coords: [23.50, 77.44], label: 'Water Level Check' }],
+        human: [{ coords: [23.47, 77.41], label: 'Unauthorized Camp' }]
+    };
+
+    function init() {
+        lucide.createIcons();
+        initCharts();
+        populateLogs();
+        // Delay map init slightly to ensure container is ready
+        setTimeout(initMap, 200);
+    }
+
+    function initMap() {
+        if (appState.map) return;
+        appState.map = L.map('map', { 
+            zoomControl: true, 
+            attributionControl: false 
+        }).setView([23.5, 77.4], 11);
+        
+        appState.basemaps.terrain.addTo(appState.map);
+        appState.markerGroup = L.layerGroup().addTo(appState.map);
+        renderMarkers();
+    }
+
+    function setBasemap(type) {
+        Object.values(appState.basemaps).forEach(layer => appState.map.removeLayer(layer));
+        appState.basemaps[type].addTo(appState.map);
+
+        document.getElementById('base-terrain').className = type === 'terrain' ? 'px-3 py-1 bg-emerald-600 rounded text-[10px] font-bold text-white' : 'px-3 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[10px] font-bold text-slate-300';
+        document.getElementById('base-sat').className = type === 'satellite' ? 'px-3 py-1 bg-emerald-600 rounded text-[10px] font-bold text-white' : 'px-3 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[10px] font-bold text-slate-300';
+    }
+
+    function toggleLayer(key, isVisible) {
+        appState.activeLayers[key] = isVisible;
+        renderMarkers();
+    }
+
+    function toggleSublayer(key, isVisible) {
+        appState.activeLayers[key] = isVisible;
+        renderMarkers();
+    }
+
+    function toggleAllSublayers(isVisible) {
+        ['sighting', 'water', 'human'].forEach(k => appState.activeLayers[k] = isVisible);
+        document.querySelectorAll('[data-sub]').forEach(el => el.checked = isVisible);
+        renderMarkers();
+    }
+
+    function renderMarkers() {
+        if (!appState.markerGroup) return;
+        appState.markerGroup.clearLayers();
+        Object.keys(appState.activeLayers).forEach(key => {
+            if (appState.activeLayers[key] && mapPoints[key]) {
+                mapPoints[key].forEach(p => {
+                    L.circleMarker(p.coords, {
+                        radius: 8,
+                        fillColor: colors[key],
+                        color: '#ffffff',
+                        weight: 2,
+                        fillOpacity: 1
+                    }).bindPopup(`<b style="color:#1e293b">${p.label}</b>`).addTo(appState.markerGroup);
+                });
+            }
+        });
+    }
+
+    function initCharts() {
+        const pulseCtx = document.getElementById('overviewPulseChart')?.getContext('2d');
+        if (pulseCtx) {
+            new Chart(pulseCtx, {
+                type: 'line',
+                data: {
+                    labels: ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00'],
+                    datasets: [
+                        { label: 'Activity', data: [12, 8, 45, 82, 65, 30], borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', fill: true, tension: 0.4 },
+                        { label: 'Alerts', data: [2, 1, 5, 12, 18, 4], borderColor: '#ef4444', borderDash: [5, 5], tension: 0.4 }
+                    ]
+                },
+                options: { 
+                    responsive: true, 
+                    maintainAspectRatio: false, 
+                    plugins: { legend: { labels: { color: '#94a3b8' } } }, 
+                    scales: { 
+                        y: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' } }, 
+                        x: { grid: { display: false }, ticks: { color: '#94a3b8' } } 
+                    } 
+                }
+            });
+        }
+
+        const incidentCtx = document.getElementById('incidentChart')?.getContext('2d');
+        if (incidentCtx) {
+            new Chart(incidentCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Bio Events', 'Security', 'Assets', 'Plantation'],
+                    datasets: [{
+                        data: [45, 25, 20, 10],
+                        backgroundColor: ['#10b981', '#ef4444', '#3b82f6', '#f59e0b'],
+                        borderWidth: 0
+                    }]
+                },
+                options: { 
+                    responsive: true, 
+                    maintainAspectRatio: false, 
+                    plugins: { legend: { position: 'bottom', labels: { color: '#94a3b8', boxWidth: 10 } } },
+                    cutout: '75%'
+                }
+            });
+        }
+    }
+
+    function populateLogs() {
+        const container = document.getElementById('recent-logs');
+        const logs = [
+            { time: '10 mins ago', user: 'Guard 104', msg: 'Water source checked at Zone B', type: 'info' },
+            { time: '25 mins ago', user: 'Patrol Team 2', msg: 'Fence damage reported near village boundary', type: 'warning' },
+            { time: '1 hour ago', user: 'Sensor A-2', msg: 'Animal movement detected in Tiger Corridor', type: 'success' }
+        ];
+        
+        container.innerHTML = logs.map(l => `
+            <div class="flex items-center justify-between p-3 bg-slate-800/50 rounded-lg hover:bg-slate-800 transition-colors">
+                <div class="flex items-center gap-3">
+                    <div class="w-1.5 h-1.5 rounded-full ${l.type === 'warning' ? 'bg-red-500' : 'bg-emerald-500'}"></div>
+                    <div>
+                        <p class="text-sm font-medium text-white">${l.msg}</p>
+                        <p class="text-xs text-slate-400">${l.user} &bull; ${l.time}</p>
+                    </div>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-slate-500"></i>
+            </div>
+        `).join('');
+        lucide.createIcons();
+    }
+
+    function switchView(viewId) {
+        document.querySelectorAll('.view-content').forEach(v => v.classList.remove('active'));
+        document.getElementById(`view-${viewId}`)?.classList.add('active');
+        
+        document.querySelectorAll('.sidebar-item').forEach(el => el.classList.remove('active-tab'));
+        document.getElementById(`tab-${viewId}`)?.classList.add('active-tab');
+
+        const titles = {
+            'overview': ['District Overview', 'Actionable data from mobile field reporting'],
+            'mapview': ['Full Map Interface', 'Visual spatial intelligence with layer filtering'],
+            'attendance': ['Field Staff Attendance', 'Live check-in status of all forest guards'],
+            'patrolling': ['Patrol Coverage', 'Spatial analysis of beat movement tracks'],
+            'events': ['Events Monitoring', 'Wildlife sightings and ecological tracking'],
+            'security': ['Security & Encroachments', 'Monitoring illegal activities and trespass'],
+            'assets': ['Asset Registry', 'Infrastructure health and maintenance logs'],
+            'plantation': ['Plantation Monitoring', 'Survival rates and growth trajectory']
+        };
+
+        document.getElementById('view-title').innerText = titles[viewId][0];
+        document.getElementById('view-subtitle').innerText = titles[viewId][1];
+
+        if (viewId === 'mapview') {
+            setTimeout(() => { if (appState.map) appState.map.invalidateSize(); }, 200);
+        }
+    }
+
+    function showData(type) {
+        document.getElementById('modal-title').innerText = `${type} Reports`;
+        document.getElementById('detail-overlay').style.display = 'flex';
+        
+        const rows = [
+            { time: '2023-10-27 10:15', loc: 'Beat 4, Block A', staff: 'FG-202', status: 'Verified', evidence: 'IMG_402.jpg' },
+            { time: '2023-10-27 09:42', loc: 'Boundary 2', staff: 'FG-118', status: 'Pending', evidence: 'Audio_9.mp4' },
+            { time: '2023-10-27 08:30', loc: 'Watchtower 1', staff: 'FG-301', status: 'Good', evidence: 'IMG_881.jpg' }
+        ];
+
+        document.getElementById('modal-body').innerHTML = rows.map(r => `
+            <tr>
+                <td class="py-4 px-2 font-mono">${r.time}</td>
+                <td class="py-4 px-2">${r.loc}</td>
+                <td class="py-4 px-2">${r.staff}</td>
+                <td class="py-4 px-2"><span class="px-2 py-1 bg-slate-700 rounded text-xs">${r.status}</span></td>
+                <td class="py-4 px-2 text-blue-400 hover:underline cursor-pointer"><i data-lucide="image" class="w-4 h-4 inline mr-1"></i>View</td>
+            </tr>
+        `).join('');
+        lucide.createIcons();
+    }
+
+    function closeModal() {
+        document.getElementById('detail-overlay').style.display = 'none';
+    }
+
+    window.onload = init;
+</script>
+</body>
+</html>
