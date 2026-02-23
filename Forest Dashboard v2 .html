@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forest Management Executive Dashboard</title>
+    <!-- Tailwind CSS for Layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for Visualizations -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Leaflet.js for Maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Leaflet Heatmap Plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+
+        .glass-card {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 1rem;
+            transition: all 0.3s ease;
+        }
+
+        .interactive-card:hover {
+            transform: translateY(-4px);
+            border-color: rgba(16, 185, 129, 0.4);
+            cursor: pointer;
+        }
+
+        #map {
+            height: 450px;
+            width: 100%;
+            border-radius: 1rem;
+            z-index: 1;
+            background: #1e293b;
+        }
+
+        .metric-badge {
+            background: rgba(16, 185, 129, 0.2);
+            color: #10b981;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.75rem;
+        }
+
+        .sidebar-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .active-tab {
+            border-left: 4px solid #10b981;
+            background: rgba(16, 185, 129, 0.1);
+        }
+
+        #detail-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 1000;
+            backdrop-filter: blur(4px);
+            align-items: center;
+            justify-content: center;
+        }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+
+        .view-content { display: none; }
+        .view-content.active { display: block; }
+    </style>
+</head>
+<body>
+
+<!-- Detail View Modal -->
+<div id="detail-overlay" onclick="closeModal()">
+    <div class="glass-card w-full max-w-4xl max-h-[80vh] m-4 p-8 overflow-hidden flex flex-col" onclick="event.stopPropagation()">
+        <div class="flex justify-between items-center mb-6">
+            <div>
+                <h2 id="modal-title" class="text-2xl font-bold">Data Details</h2>
+                <p id="modal-subtitle" class="text-slate-400 text-sm italic">Showing latest field reports</p>
+            </div>
+            <button onclick="closeModal()" class="p-2 hover:bg-slate-700 rounded-full transition-colors">
+                <i data-lucide="x"></i>
+            </button>
+        </div>
+        <div class="overflow-y-auto flex-1">
+            <table class="w-full text-left">
+                <thead class="border-b border-slate-700 text-slate-400 text-sm uppercase">
+                    <tr>
+                        <th class="pb-3 px-2">Timestamp</th>
+                        <th class="pb-3 px-2">Location</th>
+                        <th class="pb-3 px-2">Staff ID</th>
+                        <th class="pb-3 px-2">Status / Value</th>
+                        <th class="pb-3 px-2">Evidence</th>
+                    </tr>
+                </thead>
+                <tbody id="modal-body" class="text-sm divide-y divide-slate-800">
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<div class="flex h-screen overflow-hidden">
+    <!-- Sidebar -->
+    <aside class="w-64 glass-card m-4 mr-0 hidden lg:flex flex-col">
+        <div class="p-6">
+            <h1 class="text-xl font-bold flex items-center gap-2">
+                <i data-lucide="shield-check" class="text-emerald-500"></i>
+                ForestAdmin <span class="text-xs font-light text-slate-400">v2.0</span>
+            </h1>
+        </div>
+        
+        <nav class="flex-1 px-4 space-y-2 overflow-y-auto">
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2 px-2">Core Monitoring</div>
+            <button onclick="switchView('overview')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item active-tab" id="tab-overview">
+                <i data-lucide="layout-dashboard" class="w-5 h-5"></i> Dashboard Home
+            </button>
+            <button onclick="switchView('attendance')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-attendance">
+                <i data-lucide="users" class="w-5 h-5"></i> Attendance
+            </button>
+            <button onclick="switchView('patrolling')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-patrolling">
+                <i data-lucide="map-pin" class="w-5 h-5"></i> Beat Patrolling
+            </button>
+            
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-6 mb-2 px-2">Event Analytics</div>
+            <button onclick="switchView('events')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-events">
+                <i data-lucide="paw-print" class="w-5 h-5"></i> Events
+            </button>
+            <button onclick="switchView('security')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-security">
+                <i data-lucide="shield-alert" class="w-5 h-5"></i> Security & Encroachments
+            </button>
+            
+            <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider mt-6 mb-2 px-2">Resources</div>
+            <button onclick="switchView('assets')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-assets">
+                <i data-lucide="database" class="w-5 h-5"></i> Asset Registry
+            </button>
+            <button onclick="switchView('plantation')" class="w-full flex items-center gap-3 p-3 rounded-lg sidebar-item" id="tab-plantation">
+                <i data-lucide="sprout" class="w-5 h-5"></i> Plantations
+            </button>
+        </nav>
+
+        <div class="p-4 border-t border-slate-700">
+            <div class="flex items-center gap-3 p-2 bg-slate-800 rounded-lg">
+                <div class="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center font-bold text-xs">ADMIN</div>
+                <div class="text-sm">
+                    <p class="font-semibold">District Officer</p>
+                    <p class="text-xs text-slate-400">Divisional Head</p>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 overflow-y-auto p-4 lg:p-6">
+        <header class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+            <div>
+                <h2 id="view-title" class="text-2xl font-bold text-white">District Overview</h2>
+                <p id="view-subtitle" class="text-slate-400 text-sm">Actionable data from mobile field reporting</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="glass-card px-4 py-2 flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="text-xs font-medium uppercase tracking-tighter">Live Sync Enabled</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- View: OVERVIEW -->
+        <div id="view-overview" class="view-content active space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+                <div class="glass-card p-4 interactive-card" onclick="showData('Attendance')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-blue-500/10 rounded-lg"><i data-lucide="users" class="text-blue-500 w-4 h-4"></i></div>
+                        <span class="metric-badge">88%</span>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Attendance</p>
+                    <h3 class="text-xl font-bold">142/160</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card" onclick="showData('Patrolling')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-emerald-500/10 rounded-lg"><i data-lucide="map" class="text-emerald-500 w-4 h-4"></i></div>
+                        <span class="metric-badge">Active</span>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Patrolling</p>
+                    <h3 class="text-xl font-bold">76.4%</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card border-l-4 border-l-blue-400" onclick="showData('Events')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-blue-500/10 rounded-lg"><i data-lucide="leaf" class="text-blue-400 w-4 h-4"></i></div>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Events</p>
+                    <h3 class="text-xl font-bold">82 Alerts</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card border-l-4 border-l-red-500" onclick="showData('Security & Encroachments')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-red-500/10 rounded-lg"><i data-lucide="skull" class="text-red-500 w-4 h-4"></i></div>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Security & Encroach.</p>
+                    <h3 class="text-xl font-bold">29 Cases</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card" onclick="showData('Assets')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-purple-500/10 rounded-lg"><i data-lucide="database" class="text-purple-500 w-4 h-4"></i></div>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Assets</p>
+                    <h3 class="text-xl font-bold">94% OK</h3>
+                </div>
+                <div class="glass-card p-4 interactive-card" onclick="showData('Plantation')">
+                    <div class="flex justify-between items-start mb-2">
+                        <div class="p-2 bg-amber-500/10 rounded-lg"><i data-lucide="sprout" class="text-amber-500 w-4 h-4"></i></div>
+                    </div>
+                    <p class="text-slate-400 text-[10px] font-bold uppercase tracking-wide">Plantation</p>
+                    <h3 class="text-xl font-bold">4.2k Ha</h3>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                <div class="xl:col-span-2 glass-card p-4">
+                    <div class="flex justify-between items-center mb-4 px-2">
+                        <h3 class="font-bold flex items-center gap-2"><i data-lucide="map-pinned"></i> Spatial Intelligence</h3>
+                        <div class="flex gap-2">
+                            <button onclick="toggleMapMode('points')" id="btn-points" class="px-3 py-1 bg-slate-700 rounded text-xs">Clustered</button>
+                            <button onclick="toggleMapMode('heat')" id="btn-heat" class="px-3 py-1 bg-emerald-600 rounded text-xs">Heatmap</button>
+                        </div>
+                    </div>
+                    <div id="map"></div>
+                </div>
+                <div class="glass-card p-6 flex flex-col interactive-card" onclick="showData('All Events Distribution')">
+                    <h3 class="font-bold mb-6 flex items-center gap-2"><i data-lucide="bar-chart-3"></i> Composition</h3>
+                    <div class="relative flex-1"><canvas id="incidentChart"></canvas></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- View: ATTENDANCE -->
+        <div id="view-attendance" class="view-content space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="glass-card p-6" onclick="showData('Present Guards')">
+                    <p class="text-slate-400 text-xs uppercase font-bold">Present Today</p>
+                    <h3 class="text-3xl font-bold text-emerald-500">142</h3>
+                </div>
+                <div class="glass-card p-6" onclick="showData('On Leave')">
+                    <p class="text-slate-400 text-xs uppercase font-bold">On Leave</p>
+                    <h3 class="text-3xl font-bold text-amber-500">12</h3>
+                </div>
+                <div class="glass-card p-6" onclick="showData('Unaccounted')">
+                    <p class="text-slate-400 text-xs uppercase font-bold">Unaccounted</p>
+                    <h3 class="text-3xl font-bold text-red-500">06</h3>
+                </div>
+            </div>
+            <div class="glass-card p-6">
+                <h3 class="font-bold mb-4">Guards Log (Today)</h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="text-slate-500 uppercase text-xs border-b border-slate-700">
+                            <tr><th class="py-3">Name</th><th class="py-3">Beat</th><th class="py-3">Check-in</th><th class="py-3">Battery</th><th class="py-3">Status</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-800">
+                            <tr class="hover:bg-slate-800/50 cursor-pointer" onclick="showData('Guard Record')">
+                                <td class="py-3">Rajesh Kumar</td><td>Beat 04</td><td>06:12 AM</td><td>92%</td><td><span class="text-emerald-500">Active</span></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/50 cursor-pointer" onclick="showData('Guard Record')">
+                                <td class="py-3">Suman Singh</td><td>Beat 12</td><td>06:45 AM</td><td>45%</td><td><span class="text-emerald-500">Active</span></td>
+                            </tr>
+                            <tr class="hover:bg-slate-800/50 cursor-pointer" onclick="showData('Guard Record')">
+                                <td class="py-3">Amit Verma</td><td>Beat 07</td><td>--:--</td><td>0%</td><td><span class="text-red-500">Offline</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- View: PATROLLING -->
+        <div id="view-patrolling" class="view-content space-y-6">
+            <div class="glass-card p-6">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="font-bold">Weekly Coverage Analysis</h3>
+                    <span class="text-xs bg-emerald-500/20 text-emerald-500 px-2 py-1 rounded">Target: 90%</span>
+                </div>
+                <div class="h-64"><canvas id="patrolChart"></canvas></div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="glass-card p-6">
+                    <h3 class="font-bold mb-4">Top Performing Beats</h3>
+                    <div class="space-y-4">
+                        <div class="flex justify-between items-center" onclick="showData('Beat 04 Path')">
+                            <span class="text-sm">Beat 04 (Core)</span>
+                            <div class="w-1/2 bg-slate-800 h-2 rounded-full overflow-hidden">
+                                <div class="bg-emerald-500 h-full w-[98%]"></div>
+                            </div>
+                            <span class="text-xs font-bold">98%</span>
+                        </div>
+                        <div class="flex justify-between items-center" onclick="showData('Beat 11 Path')">
+                            <span class="text-sm">Beat 11 (Buffer)</span>
+                            <div class="w-1/2 bg-slate-800 h-2 rounded-full overflow-hidden">
+                                <div class="bg-emerald-500 h-full w-[85%]"></div>
+                            </div>
+                            <span class="text-xs font-bold">85%</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="glass-card p-6">
+                    <h3 class="font-bold mb-4">Low Coverage Alerts</h3>
+                    <div class="p-3 bg-red-500/10 border border-red-500/20 rounded-lg text-red-400 text-sm flex gap-3 items-center cursor-pointer" onclick="showData('Coverage Alert')">
+                        <i data-lucide="alert-triangle"></i> Beat 19 has not been patrolled for 48 hours.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- View: EVENTS -->
+        <div id="view-events" class="view-content space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div class="glass-card p-4 border-b-4 border-emerald-500" onclick="showData('Animal Sighting')">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold">Animal Sighting</p>
+                    <h3 class="text-2xl font-bold">45</h3>
+                </div>
+                <div class="glass-card p-4 border-b-4 border-blue-500" onclick="showData('Water Source Status')">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold">Water Status</p>
+                    <h3 class="text-2xl font-bold">18</h3>
+                </div>
+                <div class="glass-card p-4 border-b-4 border-purple-500" onclick="showData('Human Impact')">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold">Human Impact</p>
+                    <h3 class="text-2xl font-bold">31</h3>
+                </div>
+                <div class="glass-card p-4 border-b-4 border-slate-400" onclick="showData('Animal Mortality')">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold">Mortality</p>
+                    <h3 class="text-2xl font-bold">05</h3>
+                </div>
+            </div>
+            <div class="glass-card p-6">
+                <h3 class="font-bold mb-4">Events Incident Timeline</h3>
+                <div class="h-64"><canvas id="bioTimelineChart"></canvas></div>
+            </div>
+        </div>
+
+        <!-- View: SECURITY -->
+        <div id="view-security" class="view-content space-y-6">
+             <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div class="glass-card p-4 border-b-4 border-red-500" onclick="showData('Illegal Tree Felling')">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold">Tree Felling</p>
+                    <h3 class="text-2xl font-bold">22</h3>
+                </div>
+                <div class="glass-card p-4 border-b-4 border-orange-500" onclick="showData('Encroachment')">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold">Encroachment</p>
+                    <h3 class="text-2xl font-bold">14</h3>
+                </div>
+                <div class="glass-card p-4 border-b-4 border-pink-500" onclick="showData('Illegal Mining')">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold">Illegal Mining</p>
+                    <h3 class="text-2xl font-bold">08</h3>
+                </div>
+                <div class="glass-card p-4 border-b-4 border-amber-600" onclick="showData('Timber Transport')">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold">Timber Trans.</p>
+                    <h3 class="text-2xl font-bold">12</h3>
+                </div>
+            </div>
+            <div class="glass-card p-6">
+                <h3 class="font-bold mb-4 text-red-400 flex items-center gap-2"><i data-lucide="shield-alert"></i> Critical Security Zones</h3>
+                <div class="space-y-4">
+                    <div class="flex items-center justify-between p-3 bg-red-500/5 rounded border border-red-500/10 cursor-pointer" onclick="showData('Rampura Border Detail')">
+                        <div>
+                            <p class="font-bold text-sm">Rampura Border</p>
+                            <p class="text-xs text-slate-500">6 illegal felling reports in 24h</p>
+                        </div>
+                        <button class="text-xs bg-red-500 text-white px-3 py-1 rounded">Dispatch Team</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- View: ASSETS -->
+        <div id="view-assets" class="view-content space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="glass-card p-6">
+                    <h3 class="font-bold mb-4">Infrastructure Health</h3>
+                    <div class="space-y-4">
+                        <div class="flex justify-between" onclick="showData('Watchtower Status')">
+                            <span>Watchtowers</span><span class="text-emerald-500">12/12 Operational</span>
+                        </div>
+                        <div class="flex justify-between" onclick="showData('Checkpost Status')">
+                            <span>Checkposts</span><span class="text-emerald-500">08/08 Operational</span>
+                        </div>
+                        <div class="flex justify-between" onclick="showData('Wireless Status')">
+                            <span>Wireless Sets</span><span class="text-amber-500">142/150 Operational</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="glass-card p-6">
+                    <h3 class="font-bold mb-4">Maintenance Schedule</h3>
+                    <div class="text-sm text-slate-400 italic">No critical maintenance required this week. Next audit: March 5th.</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- View: PLANTATION -->
+        <div id="view-plantation" class="view-content space-y-6">
+            <div class="glass-card p-6">
+                <h3 class="font-bold mb-4">Plantation Growth Monitoring</h3>
+                <div class="h-64"><canvas id="plantationGrowthChart"></canvas></div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div class="glass-card p-4 interactive-card" onclick="showData('Site A-1')">
+                    <h4 class="font-bold">Site A-1 (Teak)</h4>
+                    <p class="text-xs text-slate-400">Survival Rate: 92%</p>
+                </div>
+                <div class="glass-card p-4 interactive-card" onclick="showData('Site B-4')">
+                    <h4 class="font-bold">Site B-4 (Bamboo)</h4>
+                    <p class="text-xs text-slate-400">Survival Rate: 88%</p>
+                </div>
+                <div class="glass-card p-4 interactive-card" onclick="showData('Site C-2')">
+                    <h4 class="font-bold">Site C-2 (Mixed)</h4>
+                    <p class="text-xs text-slate-400">Survival Rate: 95%</p>
+                </div>
+            </div>
+        </div>
+
+    </main>
+</div>
+
+<script>
+    const appState = {
+        currentView: 'overview',
+        mapMode: 'heat',
+        map: null,
+        heatLayer: null,
+        markerGroup: null,
+        charts: {}
+    };
+
+    const mockData = {
+        incidents: [
+            { id: 'sighting', type: 'Animal Sighting', count: 45, color: '#10b981', coords: [23.51, 77.41] },
+            { id: 'water', type: 'Water Source Status', count: 18, color: '#3b82f6', coords: [23.53, 77.45] },
+            { id: 'human', type: 'Human Impact', count: 31, color: '#6366f1', coords: [23.49, 77.38] },
+            { id: 'mortality', type: 'Animal Mortality', count: 5, color: '#ffffff', coords: [23.55, 77.42] },
+            { id: 'encroachment', type: 'Encroachment', count: 14, color: '#f59e0b', coords: [23.48, 77.44] },
+            { id: 'felling', type: 'Illegal Tree Felling', count: 22, color: '#ef4444', coords: [23.56, 77.38] },
+            { id: 'mining', type: 'Illegal Mining', count: 8, color: '#ec4899', coords: [23.45, 77.43] },
+            { id: 'produce', type: 'Illegal Timber Transport', count: 12, color: '#a855f7', coords: [23.52, 77.40] }
+        ]
+    };
+
+    function init() {
+        lucide.createIcons();
+        initMap();
+        initCharts();
+        window.addEventListener('resize', () => {
+            if (appState.map) {
+                appState.map.invalidateSize();
+            }
+        });
+    }
+
+    function initMap() {
+        const mapContainer = document.getElementById('map');
+        if (!mapContainer) return;
+
+        appState.map = L.map('map', { zoomControl: false }).setView([23.5, 77.4], 11);
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(appState.map);
+        appState.markerGroup = L.layerGroup();
+        
+        appState.map.whenReady(() => {
+            setTimeout(renderHeatmap, 200);
+        });
+    }
+
+    function renderHeatmap() {
+        if (!appState.map) return;
+        
+        if (appState.heatLayer) appState.map.removeLayer(appState.heatLayer);
+        appState.markerGroup.clearLayers();
+        
+        if (appState.mapMode === 'heat') {
+            const heatPoints = mockData.incidents.map(i => [...i.coords, 1.0]);
+            try {
+                appState.heatLayer = L.heatLayer(heatPoints, { radius: 35, blur: 20 }).addTo(appState.map);
+            } catch (e) {
+                setTimeout(renderHeatmap, 500);
+            }
+        } else {
+            mockData.incidents.forEach(item => {
+                L.circleMarker(item.coords, { radius: 8, fillColor: item.color, color: "#fff", weight: 1, fillOpacity: 0.8 })
+                    .on('click', () => showData(item.type)).addTo(appState.markerGroup);
+            });
+            appState.markerGroup.addTo(appState.map);
+        }
+    }
+
+    function toggleMapMode(mode) {
+        appState.mapMode = mode;
+        const btnPoints = document.getElementById('btn-points');
+        const btnHeat = document.getElementById('btn-heat');
+        
+        if (btnPoints) btnPoints.className = mode === 'points' ? 'px-3 py-1 bg-emerald-600 rounded text-xs' : 'px-3 py-1 bg-slate-700 rounded text-xs';
+        if (btnHeat) btnHeat.className = mode === 'heat' ? 'px-3 py-1 bg-emerald-600 rounded text-xs' : 'px-3 py-1 bg-slate-700 rounded text-xs';
+        
+        renderHeatmap();
+    }
+
+    function initCharts() {
+        const incidentCtx = document.getElementById('incidentChart');
+        if (incidentCtx) {
+            appState.charts.incident = new Chart(incidentCtx.getContext('2d'), {
+                type: 'polarArea',
+                data: {
+                    labels: mockData.incidents.map(i => i.type),
+                    datasets: [{
+                        data: mockData.incidents.map(i => i.count),
+                        backgroundColor: mockData.incidents.map(i => i.color + '88'),
+                        borderColor: mockData.incidents.map(i => i.color),
+                        borderWidth: 1
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, onClick: (_, el) => el.length && showData(mockData.incidents[el[0].index].type), scales: { r: { display: false } }, plugins: { legend: { display: false } } }
+            });
+        }
+
+        const patrolCtx = document.getElementById('patrolChart');
+        if (patrolCtx) {
+            new Chart(patrolCtx.getContext('2d'), {
+                type: 'line',
+                data: { labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], datasets: [{ label: 'Coverage %', data: [85, 88, 76, 92, 89, 95, 88], borderColor: '#10b981', tension: 0.4 }] },
+                options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, grid: { color: '#1e293b' } }, x: { grid: { display: false } } } }
+            });
+        }
+
+        const bioCtx = document.getElementById('bioTimelineChart');
+        if (bioCtx) {
+            new Chart(bioCtx.getContext('2d'), {
+                type: 'bar',
+                data: { labels: ['06:00', '09:00', '12:00', '15:00', '18:00', '21:00'], datasets: [{ label: 'Sightings', data: [5, 12, 3, 8, 15, 2], backgroundColor: '#3b82f6' }] },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+
+        const plantCtx = document.getElementById('plantationGrowthChart');
+        if (plantCtx) {
+            new Chart(plantCtx.getContext('2d'), {
+                type: 'line',
+                data: { labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May'], datasets: [{ label: 'Height (Avg cm)', data: [12, 15, 22, 28, 35], borderColor: '#f59e0b', fill: true, backgroundColor: '#f59e0b22' }] },
+                options: { responsive: true, maintainAspectRatio: false }
+            });
+        }
+    }
+
+    function showData(head) {
+        const overlay = document.getElementById('detail-overlay');
+        const title = document.getElementById('modal-title');
+        const body = document.getElementById('modal-body');
+        if (!overlay || !title || !body) return;
+
+        title.innerText = `${head} - Data Feed`;
+        overlay.style.display = 'flex';
+        let html = '';
+        for (let i = 0; i < 8; i++) {
+            const date = new Date(Date.now() - i * 4500000).toLocaleString();
+            html += `
+                <tr class="hover:bg-slate-800/50">
+                    <td class="py-4 px-2 text-slate-300">${date}</td>
+                    <td class="py-4 px-2">Beat #${100 + i}</td>
+                    <td class="py-4 px-2">FG_${1000 + i}</td>
+                    <td class="py-4 px-2"><span class="px-2 py-1 bg-slate-700 rounded-full text-[10px]">Verified</span></td>
+                    <td class="py-4 px-2"><button class="text-emerald-500 hover:underline">View</button></td>
+                </tr>`;
+        }
+        body.innerHTML = html;
+    }
+
+    function closeModal() {
+        const overlay = document.getElementById('detail-overlay');
+        if (overlay) overlay.style.display = 'none';
+    }
+
+    function switchView(viewId) {
+        document.querySelectorAll('.view-content').forEach(v => v.classList.remove('active'));
+        const targetView = document.getElementById(`view-${viewId}`);
+        if (targetView) targetView.classList.add('active');
+        
+        document.querySelectorAll('.sidebar-item').forEach(el => el.classList.remove('active-tab'));
+        const activeBtn = document.getElementById(`tab-${viewId}`);
+        if (activeBtn) activeBtn.classList.add('active-tab');
+
+        const titles = {
+            'overview': ['District Overview', 'Actionable data from mobile field reporting'],
+            'attendance': ['Field Staff Attendance', 'Live check-in status of all forest guards'],
+            'patrolling': ['Patrol Coverage', 'Spatial and temporal analysis of beat movement'],
+            'events': ['Events Monitoring', 'Wildlife sightings and ecological monitoring'],
+            'security': ['Security & Encroachments', 'Monitoring illegal activities and encroachments'],
+            'assets': ['Asset Registry', 'Status and health of forest infrastructure'],
+            'plantation': ['Plantation Monitoring', 'Tracking survival rates and growth metrics']
+        };
+
+        const viewTitle = document.getElementById('view-title');
+        const viewSubtitle = document.getElementById('view-subtitle');
+        if (viewTitle) viewTitle.innerText = titles[viewId][0];
+        if (viewSubtitle) viewSubtitle.innerText = titles[viewId][1];
+
+        if (appState.map) {
+            setTimeout(() => {
+                appState.map.invalidateSize();
+                if (viewId === 'overview') renderHeatmap();
+            }, 100);
+        }
+    }
+
+    window.onload = init;
+</script>
+</body>
+</html>
